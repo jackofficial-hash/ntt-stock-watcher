@@ -36,13 +36,12 @@ def fetch_and_summarize_ntt() -> str:
 
 
 def send_line_message(message: str) -> None:
-    url = "https://api.line.me/v2/bot/message/push"
+    url = "https://api.line.me/v2/bot/message/broadcast"
     headers = {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {LINE_CHANNEL_ACCESS_TOKEN}",
     }
     payload = {
-        "to": LINE_USER_ID,
         "messages": [
             {
                 "type": "text",
