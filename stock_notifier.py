@@ -1,4 +1,3 @@
-Python
 import os
 import requests
 from google import genai
