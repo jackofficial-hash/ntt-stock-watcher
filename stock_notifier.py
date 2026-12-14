@@ -26,11 +26,7 @@ def fetch_and_summarize_ntt() -> str:
 
     response = client.models.generate_content(
         model="gemini-3.5-flash-lite",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            tools=[{"google_search": {}}],
-        ),
-    )
+        contents=prompt, )
 
     text = (response.text or "").strip()
     if not text:
