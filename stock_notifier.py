@@ -9,63 +9,73 @@ LINE_CHANNEL_ACCESS_TOKEN = os.environ["LINE_CHANNEL_ACCESS_TOKEN"]
 LINE_USER_ID = os.environ["LINE_USER_ID"]
 
 
-def fetch_ntt_news(limit: int = 15) -> str:
-    query = urllib.parse.quote("NTT 9432")
-    url = f"https://news.google.com/rss/search?q={query}&hl=ja&gl=JP&ceid=JP:ja"
-    res = requests.get(url, timeout=20)
-    res.raise_for_status()
+def fetch_market_news(limit_per_query: int = 6) -> str:
+    queries = [
+        "日本株 市場 ニュース",
+        "米国株 株価 金利 経済",
+        "日銀 金融政策 為替 決算",
+    ]
+    headers = {"User-Agent": "Mozilla/5.0"}
+    lines = []
+    seen_titles = set()
 
-    root = ET.fromstring(res.text)
-    items = []
-    for item in root.findall("./channel/item")[:limit]:
-        title = (item.findtext("title") or "").strip()
-        pub_date = (item.findtext("pubDate") or "").strip()
-        if title:
-            items.append(f"- [{pub_date}] {title}")
+    for q in queries:
+        encoded = urllib.parse.quote(q)
+        url = f"https://news.google.com/rss/search?q={encoded}&hl=ja&gl=JP&ceid=JP:ja"
+        res = requests.get(url, headers=headers, timeout=20)
+        res.raise_for_status()
 
-    return "\n".join(items) if items else "直近のニュース記事は取得できませんでした。"
+        root = ET.fromstring(res.text)
+        for item in root.findall("./channel/item")[:limit_per_query]:
+            title = (item.findtext("title") or "").strip()
+            pub_date = (item.findtext("pubDate") or "").strip()
+            if title and title not in seen_titles:
+                seen_titles.add(title)
+                lines.append(f"- [{q}] ({pub_date}) {title}")
+
+    return "\n".join(lines) if lines else "直近のニュース記事は取得できませんでした。"
 
 
-def fetch_and_summarize_ntt() -> str:
-    news_list = fetch_ntt_news(limit=15)
+def generate_market_lecture() -> str:
+    news_list = fetch_market_news(limit_per_query=6)
     client = genai.Client(api_key=GEMINI_API_KEY)
 
     prompt = f"""
-あなたは日本株の機関投資家向けレポートを執筆するシニアアナリストです。
-以下のNTT（9432）に関する直近のニュース見出し一覧をもとに、中身が濃く読み応えのある週次分析レポートを作成してください。
+あなたは株式投資の初心者に寄り添う投資講師です。
+以下の直近ニュース見出し一覧をもとに、単なるニュース要約ではなく「なぜ今この動きが重要なのか」「どういう仕組み（メカニズム）で株価や市場に影響していくのか」を噛み砕いて解説する、日次の「市場解説講義」を作成してください。
 
-【執筆ルール】
-・文字数は1,200〜1,800文字程度を目安に、表面的な要約ではなく背景や事業への影響まで丁寧に解説すること。
-・見出しに書かれていない最新の株価数値や未確認の決算数字は捏造・断定せず、「確認すべき指標」として扱うこと。
-・LINEで読みやすいよう、セクションごとに見出し（■）と箇条書き・改行を適切に入れること。
+【ルール】
+・文字数は1,200〜2,000文字程度を目安に、しっかり読み応えがありつつも初心者向けに分かりやすく丁寧に書くこと。
+・見出しに含まれていない最新の株価数値や未確認の決算・政策の詳細は断定・捏造せず、「確認したいポイント」として整理すること。
+・専門用語（金利、利回り、為替、業績、センチメントなど）が出たら、文脈の中で簡単な言葉に言い換えること。
+・LINEで読みやすいよう、見出し（■）と箇条書き・改行を活用すること。
 
-【レポート構成】
-■ 1. 今週の全体トーン・主要トピック
-（取得した見出し全体から見える今週のNTTをめぐる主な動きや空気感を整理）
+【講義の構成】
+■ 今日のマーケット講義：注目トピック
+（今日のニュース全体から、市場の空気や投資家が押さえるべきポイントを整理）
 
-■ 2. 注目ニュースの深掘り解説（3〜4点）
-（重要なトピックをピックアップし、「何が起きているか」だけでなく「なぜ重要か・どの事業にどう影響するか」まで踏み込んで解説）
+■ ニュースから学ぶ「株価が動く仕組み」（3〜4本）
+（重要なトピックごとに、①何が起きているか、②なぜ株価に影響するのか＝因果関係・メカニズム、③どんな業種や目線に関わりそうか、を解説）
 
-■ 3. 中長期の成長テーマ・事業構造とのつながり
-（国内通信基盤、法人DX、データセンター、IOWN構想、グローバル事業などの文脈と今週の動きがどう結びつくか）
+■ 初心者が陥りやすい視点のズレ・注意点
+（「良いニュース＝すぐ上がる」などの単純化を避け、市場がどこを見て値動きを決めやすいかを解説）
 
-■ 4. 投資家が意識すべきリスク・懸念点
-（設備投資負担、金利環境、競合動向、規制など、注意して見ておくべき変数）
-
-■ 5. 週明けに向けたチェックポイント
-（IR・適時開示や市場の反応を見るうえで注目したい具体的な視点）
+■ 今日の振り返り・チェックポイント
+（今日意識してニュースやチャートを見るときの視点を1〜2点）
 
 【取得したニュース見出し】
 {news_list}
 """
+
     response = client.models.generate_content(
         model="gemini-3.5-flash-lite",
         contents=prompt,
     )
     text = (response.text or "").strip()
     if not text:
-        return "NTT（9432）のまとめを生成できませんでした。"
+        return "本日の市場解説を生成できませんでした。"
     return text[:4500]
+
 
 def send_line_message(message: str) -> None:
     url = "https://api.line.me/v2/bot/message/push"
@@ -87,6 +97,6 @@ def send_line_message(message: str) -> None:
 
 
 if __name__ == "__main__":
-    summary = fetch_and_summarize_ntt()
-    send_line_message(summary)
+    lecture = generate_market_lecture()
+    send_line_message(lecture)
     print("LINE通知を送信しました。")
